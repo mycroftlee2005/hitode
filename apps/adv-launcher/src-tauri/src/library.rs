@@ -1044,6 +1044,72 @@ pub async fn library_pick_folder(app: AppHandle) -> Reply<Option<PathBuf>> {
         .map(|copy| Some(copy.path))
 }
 
+#[cfg(target_os = "ios")]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalFolder {
+    name: String,
+    path: PathBuf,
+    /// Entries in the folder, so a name-only row still says something.
+    entries: u32,
+}
+
+#[cfg(target_os = "ios")]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalFolders {
+    root: PathBuf,
+    folders: Vec<LocalFolder>,
+}
+
+/// Folders a scan can start from without the system folder picker.
+///
+/// The Files picker hands back a security-scoped folder, which an install
+/// re-signed by a third-party tool cannot receive (IOS-APP-1). The app's own
+/// Documents folder needs no scope, so a user who copies games there can pick
+/// one here instead. iOS only: no other host reads game folders this way.
+#[cfg(target_os = "ios")]
+#[tauri::command]
+pub async fn library_local_folders(app: AppHandle) -> Reply<LocalFolders> {
+    let root = app.path().document_dir().map_err(|e| e.to_string())?;
+    let listed = tauri::async_runtime::spawn_blocking({
+        let root = root.clone();
+        move || list_local_folders(&root)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(LocalFolders {
+        root,
+        folders: reply(listed)?,
+    })
+}
+
+#[cfg(target_os = "ios")]
+fn list_local_folders(root: &Path) -> io::Result<Vec<LocalFolder>> {
+    let mut folders = Vec::new();
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        // Drive C holds the guest Windows drive, and hidden entries are not games.
+        if name.starts_with('.') || name == "C" {
+            continue;
+        }
+        let entries = fs::read_dir(entry.path())
+            .map(|it| it.flatten().count())
+            .unwrap_or(0);
+        folders.push(LocalFolder {
+            name,
+            path: entry.path(),
+            entries: entries as u32,
+        });
+    }
+    folders.sort_by_key(|folder| folder.name.to_lowercase());
+    Ok(folders)
+}
+
 #[tauri::command]
 pub async fn library_list(_app: AppHandle, state: Store<'_>) -> Reply<Vec<LibraryGame>> {
     #[cfg(target_os = "ios")]

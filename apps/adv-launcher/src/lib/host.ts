@@ -74,6 +74,25 @@ export async function libraryPickFolder(options?: FolderPickOptions): Promise<st
   if (folder !== undefined) return folder;
   return call("library_pick_folder", {}, null);
 }
+export interface LocalFolder {
+  name: string;
+  path: string;
+  /** Entries in the folder, so a name-only row still says something. */
+  entries: number;
+}
+export interface LocalFolders {
+  root: string;
+  folders: LocalFolder[];
+}
+/**
+ * Folders under the app's own Documents that a scan can start from.
+ *
+ * Reading them needs no security scope, so this path works on installs where
+ * the Files folder picker never hands back its result (IOS-APP-1).
+ */
+export function libraryLocalFolders(): Promise<LocalFolders> {
+  return call("library_local_folders", {}, { root: "", folders: [] });
+}
 export function libraryList(): Promise<LibraryGame[]> {
   return call("library_list", {}, []);
 }

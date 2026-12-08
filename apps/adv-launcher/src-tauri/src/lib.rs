@@ -560,6 +560,7 @@ pub fn run() {
         settings::pick_game_file,
         settings::font_families,
         library::library_pick_folder,
+        library::library_local_folders,
         library::library_list,
         vndb::vndb_search,
         vndb::vndb_apply,

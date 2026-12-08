@@ -49,6 +49,25 @@ export function takePreparedFolder(): string | null {
   return folder;
 }
 
+/** Point the scan at a folder the app already reads without a system picker. */
+export function setPreparedFolder(path: string): void {
+  preparedFolder = path;
+}
+
+let localStart = false;
+
+/** Ask the scan screen to open on the local folder list instead of the Files picker. */
+export function startWithLocalFolders(): void {
+  localStart = true;
+}
+
+/** Consume that request. */
+export function takeLocalStart(): boolean {
+  const requested = localStart;
+  localStart = false;
+  return requested;
+}
+
 /** Consume the SAF URI of the last in-place external folder pick for optional copying. */
 export function takeCopyableUri(): string | null {
   const uri = copyableUri;
