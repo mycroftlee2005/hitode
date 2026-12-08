@@ -10,10 +10,13 @@
   import PhoneImportSwitch from "../components/PhoneImportSwitch.svelte";
   import { inTauri } from "../lib/bridge";
   import { device } from "../lib/device.svelte";
+  import { takeLocalStart } from "../lib/storage";
   import { depthLabel, SCAN_DEPTHS, SCAN_ENC_OPTIONS, scanLocked, scanNote, ScanPick } from "../lib/import-flow.svelte";
   import { nav } from "../lib/nav.svelte";
 
   const ios = $derived(device.platform === "ios");
+  // Whether the add-game menu sent us straight to the local folder list.
+  const startLocal = takeLocalStart();
   const platformReady = $derived(!inTauri || device.version !== "browser preview");
   // On iOS every folder is picked through Files via the upfront sheet; on Android the
   // system folder picker opens directly and prompts only if all-files access or copy is needed.
@@ -111,7 +114,7 @@
   </div>
 
   {#if sheetOpen}
-    <PhoneImportPermission oncancel={() => nav.back()} onscan={() => (sheetDone = true)} />
+    <PhoneImportPermission initialStep={startLocal ? "local" : "ask"} oncancel={() => nav.back()} onscan={() => (sheetDone = true)} />
   {/if}
 </PhoneImportPage>
 

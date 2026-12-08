@@ -1,30 +1,38 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { t } from "../lib/i18n.svelte";
   import Icon from "./Icon.svelte";
   import { COPY_SIZE } from "../lib/fake-import";
   import { inTauri } from "../lib/bridge";
   import { jit } from "../lib/jit.svelte";
   import { prefs, savePrefs } from "../lib/prefs.svelte";
-  import { prepareFolder, storageSize } from "../lib/storage";
+  import { prepareFolder, setPreparedFolder, storageSize } from "../lib/storage";
+  import { libraryLocalFolders, type LocalFolder } from "../lib/host";
   import { nav } from "../lib/nav.svelte";
 
   interface Props {
     oncancel: () => void;
     /** A folder was picked, and copied if it had to be: scan it. */
     onscan: () => void;
+    /** Open on the local folder list, as the add-game menu asks. */
+    initialStep?: Step;
   }
 
-  let { oncancel, onscan }: Props = $props();
+  let { oncancel, onscan, initialStep = "ask" }: Props = $props();
 
-  type Step = "ask" | "copy";
+  type Step = "ask" | "copy" | "local";
 
-  let step = $state<Step>("ask");
+  // The opening step is read once: the sheet owns its own flow afterwards.
+  let step = $state<Step>(untrack(() => initialStep));
   let busy = $state(false);
   let error = $state("");
   let copySize = $state(inTauri ? "…" : COPY_SIZE);
   let operation: AbortController | undefined;
   let sheet = $state<HTMLElement>();
   let showLiveContainerHint = $state(false);
+  let localFolders = $state<LocalFolder[]>([]);
+  let localRoot = $state("");
+  let localBusy = $state(false);
 
   $effect(() => {
     if (jit.status?.liveContainer && !prefs.liveContainerImportHintSeen) {
@@ -59,6 +67,35 @@
       operation = undefined;
     }
   }
+
+  /** List the app's own Documents instead of handing the pick to Files. */
+  async function openLocal() {
+    go("local");
+    localBusy = true;
+    try {
+      const listed = await libraryLocalFolders();
+      localRoot = listed.root;
+      localFolders = listed.folders;
+    } catch (cause) {
+      error = String(cause);
+    } finally {
+      localBusy = false;
+    }
+  }
+
+  function pickLocal(path: string) {
+    if (!path) return;
+    setPreparedFolder(path);
+    onscan();
+  }
+
+  // The add-game menu can open this sheet straight on the local list.
+  let listing = false;
+  $effect(() => {
+    if (initialStep !== "local" || listing) return;
+    listing = true;
+    void openLocal();
+  });
 
   function cancel() {
     operation?.abort();
@@ -112,6 +149,31 @@
           <button class="quiet" onclick={back}>{t("返回")}</button>
         </div>
       </div>
+    {:else if step === "local"}
+      <div class="step">
+        <div class="badge" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2h8.8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"></path></svg>
+        </div>
+        <h2 id="perm-t" class="ttl">{t("从 Hitode 目录选择")}</h2>
+        <p class="line">{error || t("把游戏文件夹放进「文件」App 的「我的 iPhone」→「Hitode」，再从这里选。")}</p>
+        <div class="list">
+          {#each localFolders as folder (folder.path)}
+            <button class="row" onclick={() => pickLocal(folder.path)}>
+              <span class="name">{folder.name}</span>
+              <span class="count">{folder.entries}</span>
+            </button>
+          {/each}
+          {#if localBusy}
+            <p class="line">{t("正在读取…")}</p>
+          {:else if localFolders.length === 0}
+            <p class="line">{t("这里还没有文件夹")}</p>
+          {/if}
+        </div>
+        <div class="acts">
+          <button class="quiet" onclick={() => pickLocal(localRoot)} disabled={!localRoot}>{t("扫描整个目录")}</button>
+          <button class="quiet" onclick={back}>{t("返回")}</button>
+        </div>
+      </div>
     {:else}
       <div class="step">
         <div class="badge" aria-hidden="true">
@@ -124,6 +186,7 @@
         {/if}
         <div class="acts">
           <button class="primary" onclick={selectFolder} disabled={busy}>{t("打开“文件”")}</button>
+          <button class="quiet" onclick={openLocal} disabled={busy}>{t("从 Hitode 目录选择")}</button>
           <button class="quiet" onclick={oncancel}>{t("取消")}</button>
         </div>
       </div>
@@ -238,6 +301,47 @@
   }
   .acts .quiet:focus-visible {
     outline-offset: 2px;
+  }
+  .list {
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 18px;
+    max-height: 38vh;
+    overflow: auto;
+  }
+  .list .row {
+    all: unset;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 48px;
+    padding: 0 18px;
+    border-radius: 24px;
+    font-size: 14px;
+    color: var(--fg);
+    cursor: pointer;
+  }
+  .list .row:hover {
+    background: var(--hover);
+  }
+  .list .row:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .count {
+    flex: 0 0 auto;
+    font-size: 12px;
+    color: var(--fg3);
+    font-variant-numeric: tabular-nums;
   }
   /* Beside the sidebar of a wide window, the sheet becomes a centered dialog
      whose scrim covers the whole window, not just the page's column. */

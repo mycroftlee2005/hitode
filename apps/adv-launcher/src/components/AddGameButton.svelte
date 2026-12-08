@@ -3,10 +3,15 @@
   import { t } from "../lib/i18n.svelte";
   import { nav } from "../lib/nav.svelte";
   import { call } from "../lib/bridge";
+  import { device } from "../lib/device.svelte";
+  import { startWithLocalFolders } from "../lib/storage";
   import { chooseInstallDisc, chooseInstallError } from "../lib/import-flow.svelte";
 
   let { compact = false }: { compact?: boolean } = $props();
   let open = $state(false);
+  // The Files folder picker cannot hand a folder back on every install, but the
+  // app's own Documents needs no scope, so iOS offers that list here (IOS-APP-1).
+  const ios = $derived(device.platform === "ios");
   let wrapper: HTMLDivElement;
   let trigger: HTMLButtonElement;
   let first = $state<HTMLButtonElement>();
@@ -24,6 +29,13 @@
   function pick(name: "import" | "scan") {
     open = false;
     nav.go({ name });
+  }
+
+  /** Scan a folder already in Hitode's own Documents, without the Files picker. */
+  function pickLocal() {
+    open = false;
+    startWithLocalFolders();
+    nav.go({ name: "scan" });
   }
 
   /** A disc image's setup installs the game (WINE-SES-12). */
@@ -52,6 +64,9 @@
     <div class="options" role="group" aria-label={t("添加游戏")}>
       <button class="quiet" bind:this={first} onclick={() => pick("import")}>{t("导入单个游戏")}</button>
       <button class="quiet" onclick={() => pick("scan")}>{t("批量导入")}</button>
+      {#if ios}
+        <button class="quiet" onclick={pickLocal}>{t("从 Hitode 目录选择")}</button>
+      {/if}
       <button class="quiet" onclick={() => void install()}>{t("从光盘安装…")}</button>
     </div>
   {/if}

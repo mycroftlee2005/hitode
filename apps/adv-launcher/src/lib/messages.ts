@@ -1120,4 +1120,11 @@ export const messages: Record<string, [string, string]> = {
   "删除此游玩记录？": ["Delete this play record?", "このプレイ記録を削除しますか？"],
   "重新导入…": ["Re-import…", "再インポート…"],
   "{0} 个存档集 · {1}": ["{0} save set(s) · {1}", "{0} 個のセーブセット · {1}"],
+  "从 Hitode 目录选择": ["Choose from Hitode's folder", "Hitode フォルダーから選択"],
+  "把游戏文件夹放进「文件」App 的「我的 iPhone」→「Hitode」，再从这里选。": [
+    "Put the game folder in Files under On My iPhone → Hitode, then pick it here.",
+    "「ファイル」の「このiPhone内」→「Hitode」にゲームフォルダーを置いてから、ここで選んでください。",
+  ],
+  "扫描整个目录": ["Scan the whole folder", "フォルダー全体をスキャン"],
+  "这里还没有文件夹": ["No folders here yet", "ここにはまだフォルダーがありません"],
 };
