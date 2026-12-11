@@ -83,6 +83,12 @@ The record tells apart a device whose kernel withholds the jumbo map (IOS-MEM-4)
 
 The launcher holds selected directories' security scopes while it runs. Game folders remain at their selected locations, and games write them in place. Per HOST-LIB-5, what games write elsewhere lands on drive C: in the app's Documents. The registry stays in the shared prefix in app data, so deleting the app removes both. Finder file sharing also places games in Documents, where the launcher reads them in place.
 
+### IOS-APP-6 Game library after sandbox relocation
+
+**Rule**: After a sandbox UUID change, library load MUST recover stale paths with matching games under the current Documents or app data root. Recovery MUST preserve the original library entry and its game ID.
+**Applies to**: iOS
+**Verification**: Test
+
 ### IOS-APP-2 Native view
 
 **Rule**: The game view MUST present through the Core Animation compositor above a black base and leave scaling to Core Animation under HOST-VIEW-9. It MUST report its pixel size from layout. A display link MUST publish the vsync grid for guest refresh pacing and remain paused without pending frames under HOST-SES-10.

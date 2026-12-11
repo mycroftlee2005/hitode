@@ -139,7 +139,12 @@ pub fn run() {
         #[cfg(any(target_os = "macos", target_os = "android", target_os = "ios"))]
         drive::apply_pending_reset(app.handle());
         gamepad::init(app.handle().clone(), &data_dir);
-        app.manage(std::sync::Mutex::new(library::Library::load(data_dir)?));
+        #[cfg(target_os = "ios")]
+        let library =
+            library::Library::load_ios(data_dir, app.path().document_dir().ok().as_deref())?;
+        #[cfg(not(target_os = "ios"))]
+        let library = library::Library::load(data_dir)?;
+        app.manage(std::sync::Mutex::new(library));
         sync_lan::init_runtime(app.handle());
         #[cfg(any(target_os = "macos", target_os = "android", target_os = "ios"))]
         app.manage(adv_shell::Execution::new(distribution::path(

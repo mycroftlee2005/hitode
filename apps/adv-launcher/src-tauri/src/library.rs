@@ -287,8 +287,112 @@ fn migrate_installed_dir(data_dir: &Path, games: &mut [LibraryGame]) -> bool {
     changed
 }
 
+#[cfg(any(target_os = "ios", test))]
+fn ios_container_root(path: &Path) -> Option<&Path> {
+    path.ancestors().find(|ancestor| {
+        ancestor
+            .parent()
+            .is_some_and(|parent| parent.ends_with("Containers/Data/Application"))
+            && ancestor
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| {
+                    name.len() == 36
+                        && name.bytes().enumerate().all(|(i, byte)| {
+                            if matches!(i, 8 | 13 | 18 | 23) {
+                                byte == b'-'
+                            } else {
+                                byte.is_ascii_hexdigit()
+                            }
+                        })
+                })
+    })
+}
+
+#[cfg(any(target_os = "ios", test))]
+fn ios_relocated_folder(path: &Path, root: &Path, exe: Option<&str>) -> Option<PathBuf> {
+    let old = ios_container_root(path)?;
+    let current = ios_container_root(root)?;
+    // iOS exposes the same container ancestry through both /var and /private/var.
+    let container_parent = |path: &Path| {
+        let path = path.parent().unwrap();
+        path.strip_prefix("/private/var")
+            .or_else(|_| path.strip_prefix("/var"))
+            .unwrap_or(path)
+            .to_path_buf()
+    };
+    if old.file_name() == current.file_name()
+        || container_parent(old) != container_parent(current)
+        || path.exists()
+    {
+        return None;
+    }
+    // The portion under the container UUID must match this app's own root.
+    let relative = path
+        .strip_prefix(old)
+        .ok()?
+        .strip_prefix(root.strip_prefix(current).ok()?)
+        .ok()?;
+    if !relative
+        .components()
+        .all(|part| matches!(part, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    let candidate = root.join(relative).canonicalize().ok()?;
+    if !candidate.starts_with(root) || !candidate.is_dir() {
+        return None;
+    }
+    if let Some(exe) = exe {
+        let executable = candidate.join(exe).canonicalize().ok()?;
+        if !executable.starts_with(&candidate) || !executable.is_file() {
+            return None;
+        }
+    }
+    Some(candidate)
+}
+
 impl Library {
+    #[cfg(any(not(target_os = "ios"), test))]
     pub fn load(dir: PathBuf) -> io::Result<Self> {
+        Self::load_with(dir, |_| false)
+    }
+
+    #[cfg(any(target_os = "ios", test))]
+    pub fn load_ios(dir: PathBuf, documents: Option<&Path>) -> io::Result<Self> {
+        let roots: Vec<_> = documents
+            .into_iter()
+            .chain(std::iter::once(dir.as_path()))
+            .filter_map(|root| root.canonicalize().ok())
+            .collect();
+        Self::load_with(dir, |games| {
+            let mut changed = false;
+            for game in games {
+                let exe = game.setup.is_none().then_some(game.exe.as_str());
+                if let Some(folder) = roots
+                    .iter()
+                    .find_map(|root| ios_relocated_folder(&game.folder, root, exe))
+                {
+                    game.folder = folder;
+                    changed = true;
+                }
+                if let Some(folder) = &game.program_files
+                    && let Some(next) = roots
+                        .iter()
+                        .find_map(|root| ios_relocated_folder(folder, root, None))
+                {
+                    game.program_files = Some(next);
+                    changed = true;
+                }
+            }
+            changed
+        })
+    }
+
+    fn load_with(
+        dir: PathBuf,
+        relocate: impl FnOnce(&mut [LibraryGame]) -> bool,
+    ) -> io::Result<Self> {
         let path = dir.join("library.json");
         let mut lib = Self {
             version: 1,
@@ -333,9 +437,8 @@ impl Library {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
-        if migrate_installed_dir(&dir, &mut lib.games) {
-            migrated = true;
-        }
+        migrated |= relocate(&mut lib.games);
+        migrated |= migrate_installed_dir(&dir, &mut lib.games);
         if migrated {
             lib.save()?;
         }
@@ -1313,6 +1416,81 @@ mod tests {
         let lib = Library::load(dir.join("app")).unwrap();
         (dir, lib)
     }
+    // spec: IOS-APP-6
+    #[test]
+    fn ios_upgrade_recovers_only_matching_sandbox_games() {
+        let (dir, _) = fixture("ios-upgrade");
+        let containers = dir.join("Containers/Data/Application");
+        let old = containers.join("11111111-1111-4111-8111-111111111111");
+        let current = containers.join("22222222-2222-4222-8222-222222222222");
+        let data = current.join("Library/Application Support/Hitode");
+        let documents = current.join("Documents");
+        let managed = data.join("imports/game-one");
+        let game_dir = documents.join("Games/Game One");
+        let outside = dir.join("external");
+        for folder in [&managed, &game_dir.join("bin"), &outside] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        fs::write(game_dir.join("bin/game.exe"), []).unwrap();
+        fs::write(outside.join("game.exe"), []).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, documents.join("escape")).unwrap();
+
+        let old_documents = old.join("Documents");
+        let mut lib = Library::load(data.clone()).unwrap();
+        let mut game = |id: &str, folder: PathBuf, exe: &str| {
+            lib.games.push(LibraryGame {
+                id: id.into(),
+                folder,
+                exe: exe.into(),
+                ..LibraryGame::default()
+            });
+        };
+        game(
+            "game-one",
+            old_documents.join("Games/Game One"),
+            "bin/game.exe",
+        );
+        game(
+            "missing",
+            old_documents.join("Games/Game One"),
+            "missing.exe",
+        );
+        game(
+            "external",
+            dir.join("provider/Documents/Games/Game One"),
+            "bin/game.exe",
+        );
+        game(
+            "traversal",
+            old_documents.join("../Documents/Games/Game One"),
+            "bin/game.exe",
+        );
+        #[cfg(unix)]
+        game("escape", old_documents.join("escape"), "game.exe");
+        lib.games[0].program_files =
+            Some(old.join("Library/Application Support/Hitode/imports/game-one"));
+        lib.games[0].favorite = true;
+        lib.games[0].play_seconds = 42;
+        lib.save().unwrap();
+
+        let loaded = Library::load_ios(data.clone(), Some(&documents)).unwrap();
+        let expected_exe = game_dir.canonicalize().unwrap().join("bin/game.exe");
+        assert_eq!(loaded.launch("game-one").unwrap().0, expected_exe);
+        assert_eq!(
+            loaded.games[0].program_files,
+            Some(managed.canonicalize().unwrap())
+        );
+        assert!(loaded.games[0].favorite);
+        assert_eq!(loaded.games[0].play_seconds, 42);
+        for (before, after) in lib.games[1..].iter().zip(&loaded.games[1..]) {
+            assert_eq!(before.folder, after.folder);
+        }
+        let reloaded = Library::load(data).unwrap();
+        assert_eq!(reloaded.launch("game-one").unwrap().0, expected_exe);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     // spec: HOST-VNDB-1
     #[test]
     fn metadata_round_trip_preserves_display_names_and_game_state() {

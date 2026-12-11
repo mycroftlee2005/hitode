@@ -167,7 +167,7 @@ LiveContainer 需要签名证书才能启动里面安装的 app（方式一关�
 - **平时**：打开 SideStore 刷新。方式一刷新 LiveContainer，方式二刷新 LiveContainer 和 StikDebug，方式三刷新 Hitode。具体操作见 [SideStore 文档](https://docs.sidestore.io/)。
 - **SideStore 登录失败或已经过期时**：用电脑上的 iloader 重新安装一次。
 
-续签和重新安装时，**请一直使用同一个 Apple ID**。这样新安装的 app 会直接覆盖旧的，游戏和存档都会保留。方式一、方式二更新 Hitode 时，在 LiveContainer 里重新导入新版 IPA 即可。
+续签和重新安装时，**请一直使用同一个 Apple ID**。这样新安装的 app 会直接覆盖旧的，游戏和存档都会保留。如果覆盖更新改变了沙盒路径，Hitode 会在读取游戏库时重新关联仍在原相对位置的沙盒内游戏。方式一、方式二更新 Hitode 时，在 LiveContainer 里重新导入新版 IPA 即可。
 
 <details>
 <summary>换了 Apple ID 会怎么样？（方式三）</summary>
